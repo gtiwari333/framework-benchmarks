@@ -16,43 +16,44 @@ class PortfolioRepository {
         this.jdbc = jdbc;
     }
 
-    // One statement resolves both user existence and holdings/prices atomically.
-    Optional<List<PricedHolding>> findPortfolio(long userId) {
-        List<PricedHolding> rows = jdbc.sql("""
-                SELECT u.id AS user_id, h.symbol, h.quantity, q.price
-                FROM users u
-                LEFT JOIN portfolio_holdings h ON h.user_id = u.id
-                LEFT JOIN quote_samples q ON q.id=(SELECT MAX(s.id) FROM quote_samples s WHERE s.symbol=h.symbol)
-                WHERE u.id=? ORDER BY h.symbol
-                """).param(userId).query(HOLDING_MAPPER).list();
-        if (rows.isEmpty()) {
-            return Optional.empty();
-        }
-        return Optional.of(rows.stream().filter(holding -> holding.symbol() != null).toList());
+    boolean userExists(long userId) {
+        return jdbc.sql("SELECT id FROM users WHERE id=?")
+                .param(userId).query(Long.class).optional().isPresent();
     }
 
-    // Single statement: lock the user row, delete on zero, otherwise upsert.
-    // The row lock is held until the statement's implicit transaction completes.
-    boolean setHolding(long userId, String symbol, BigDecimal quantity) {
+    // Caller must hold a transaction until the corresponding edit commits.
+    boolean lockUser(long userId) {
+        return jdbc.sql("SELECT id FROM users WHERE id=? FOR UPDATE")
+                .param(userId).query(Long.class).optional().isPresent();
+    }
+
+    List<PricedHolding> findHoldingsWithLatestPrices(long userId) {
+        // One statement gives all holdings the same committed price snapshot.
         return jdbc.sql("""
-                WITH locked AS (
-                    SELECT id FROM users WHERE id=? FOR UPDATE
-                ), changed AS (
-                    DELETE FROM portfolio_holdings
-                    WHERE user_id IN (SELECT id FROM locked)
-                      AND symbol=?
-                      AND CAST(? AS numeric)=0
-                ), upserted AS (
-                    INSERT INTO portfolio_holdings(user_id,symbol,quantity)
-                    SELECT id, CAST(? AS varchar), CAST(? AS numeric)
-                    FROM locked
-                    WHERE CAST(? AS numeric)>0
-                    ON CONFLICT (user_id,symbol) DO UPDATE SET quantity=EXCLUDED.quantity
-                )
-                SELECT COUNT(*) FROM locked
-                """)
-                .params(userId, symbol, quantity, symbol, quantity, quantity)
-                .query(Long.class).single() == 1;
+                SELECT h.symbol, h.quantity, q.price FROM portfolio_holdings h
+                LEFT JOIN quote_samples q ON q.id=(SELECT MAX(s.id) FROM quote_samples s WHERE s.symbol=h.symbol)
+                WHERE h.user_id=? ORDER BY h.symbol
+                """).param(userId).query(HOLDING_MAPPER).list();
+    }
+
+    // Called after lockUser, so checking an absent holding and inserting it is safe.
+    void saveHolding(long userId, String symbol, BigDecimal quantity) {
+        int updated = jdbc.sql("UPDATE portfolio_holdings SET quantity=? WHERE user_id=? AND symbol=?")
+                .params(quantity, userId, symbol).update();
+        // Some JDBC settings report changed rows rather than matched rows.
+        if (updated == 0 && !holdingExists(userId, symbol)) {
+            insertHolding(userId, symbol, quantity);
+        }
+    }
+
+    void deleteHolding(long userId, String symbol) {
+        jdbc.sql("DELETE FROM portfolio_holdings WHERE user_id=? AND symbol=?")
+                .params(userId, symbol).update();
+    }
+
+    private boolean holdingExists(long userId, String symbol) {
+        return jdbc.sql("SELECT symbol FROM portfolio_holdings WHERE user_id=? AND symbol=?")
+                .params(userId, symbol).query(String.class).optional().isPresent();
     }
 
     void insertHolding(long userId, String symbol, BigDecimal quantity) {
