@@ -1,6 +1,7 @@
 package pvrlabs.marketreplay;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import java.math.BigDecimal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,16 +17,19 @@ class PortfolioController {
     private final PortfolioService service;
     PortfolioController(PortfolioService service) { this.service = service; }
 
-    @GetMapping("/users/{id}/portfolio")
+    @GetMapping(value = "/users/{id}/portfolio", produces = MediaType.APPLICATION_JSON_VALUE)
     Portfolio portfolio(@PathVariable long id) { return service.portfolio(id); }
 
-    @GetMapping("/users/{id}/valuation")
+    @GetMapping(value = "/users/{id}/valuation", produces = MediaType.APPLICATION_JSON_VALUE)
     Valuation valuation(@PathVariable long id) {
         Portfolio portfolio = service.portfolio(id);
         return new Valuation(id, portfolio.totalValue());
     }
 
-    @PutMapping("/users/{id}/holdings/{symbol}")
+    @PutMapping(
+            value = "/users/{id}/holdings/{symbol}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void set(@PathVariable long id, @PathVariable String symbol, @RequestBody QuantityRequest request) {
         service.setQuantity(id, symbol, request == null ? null : request.quantity());

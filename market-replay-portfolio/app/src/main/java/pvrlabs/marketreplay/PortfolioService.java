@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class PortfolioService {
@@ -16,30 +15,21 @@ class PortfolioService {
         this.repository = repository;
     }
 
-    @Transactional(readOnly = true)
     public Portfolio portfolio(long userId) {
-        if (!repository.userExists(userId)) {
-            throw new UserNotFoundException();
-        }
-        List<Holding> holdings = repository.findHoldingsWithLatestPrices(userId).stream()
+        List<Holding> holdings = repository.findPortfolio(userId)
+                .orElseThrow(UserNotFoundException::new)
+                .stream()
                 .map(this::valueHolding)
                 .toList();
         BigDecimal total = holdings.stream().map(Holding::value).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Portfolio(userId, holdings, total);
     }
 
-    @Transactional
     public void setQuantity(long userId, String symbol, BigDecimal quantity) {
         validateHolding(symbol, quantity);
-        // Serialize edits for this user, including insertion/deletion of absent holdings.
-        // The service transaction holds the lock through commit: last committed assignment wins.
-        if (!repository.lockUser(userId)) {
+        // The statement locks the user row until commit: last committed assignment wins.
+        if (!repository.setHolding(userId, symbol, quantity)) {
             throw new UserNotFoundException();
-        }
-        if (quantity.signum() == 0) {
-            repository.deleteHolding(userId, symbol);
-        } else {
-            repository.saveHolding(userId, symbol, quantity);
         }
     }
 

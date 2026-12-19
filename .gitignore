@@ -4,3 +4,5 @@ __pycache__/
 .DS_Store
 /work/
 /fb-jdk.tar.gz
+.idea
+*.db

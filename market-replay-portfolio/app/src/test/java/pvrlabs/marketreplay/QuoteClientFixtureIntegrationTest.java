@@ -2,7 +2,7 @@ package pvrlabs.marketreplay;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -38,7 +38,7 @@ class QuoteClientFixtureIntegrationTest {
             awaitFixture(healthUri, fixture);
 
             QuoteClient client = new QuoteClient(
-                    URI.create("http://127.0.0.1:" + port + "/quotes"), new ObjectMapper());
+                    URI.create("http://127.0.0.1:" + port + "/quotes"), new JsonMapper());
             QuoteBatch batch = client.fetch();
 
             assertThat(batch.cycle()).isZero();
