@@ -1,4 +1,5 @@
 name: Protocol v3 Benchmark
+# Manually dispatched protocol v3 benchmark.
 
 on:
   workflow_dispatch:
