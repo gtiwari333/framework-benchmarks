@@ -30,6 +30,10 @@ for candidate do
         quarkus-coilbase) args+=(--quarkus) ;;
         micronaut-data-jdbc) args+=(--micronaut) ;;
         helidon-data-jdbc) args+=(--helidon) ;;
+        tomcat-servlet) args+=(--tomcat-servlet) ;;
+        jetty-servlet) args+=(--jetty-servlet) ;;
+        netty-http) args+=(--netty-http) ;;
+        jdk-httpserver) args+=(--jdk-httpserver) ;;
         go-net-http) args+=(--go-binary "$bundles/$candidate/fb-go-http") ;;
         rust-axum) args+=(--rust-binary "$bundles/$candidate/fb-rust-axum") ;;
         *) echo "Unknown candidate $candidate" >&2; exit 2 ;;
