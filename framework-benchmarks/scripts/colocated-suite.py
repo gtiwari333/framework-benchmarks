@@ -40,6 +40,10 @@ REFERENCE_STACKS = {
     'helidon-data-jdbc': 'Helidon WebServer + Data JDBC',
     'go-net-http': GO_COMPARISON_STACKS['go-net-http'],
     'rust-axum': RUST_COMPARISON_STACKS['rust-axum'],
+    'tomcat-servlet': 'Embedded Tomcat + Servlets + HikariCP',
+    'jetty-servlet': 'Embedded Jetty + Servlets + HikariCP',
+    'netty-http': 'Plain Netty HTTP + HikariCP',
+    'jdk-httpserver': 'JDK HttpServer + HikariCP',
 }
 NATIVE = {
     'go-net-http': ('Go', 'fb-go-http'),
@@ -100,6 +104,10 @@ LABELS = {
     'helidon-data-jdbc': 'Helidon Data JDBC',
     'go-net-http': 'Go net/http',
     'rust-axum': 'Rust Axum + SQLx',
+    'tomcat-servlet': 'Tomcat Servlets',
+    'jetty-servlet': 'Jetty Servlets',
+    'netty-http': 'Netty HTTP',
+    'jdk-httpserver': 'JDK HttpServer',
 }
 IMPLEMENTATIONS = {
     **REFERENCE_STACKS,

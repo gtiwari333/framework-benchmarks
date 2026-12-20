@@ -20,7 +20,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bundle', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
-    p.add_argument('--candidate', choices=['jex-coilbase', 'quarkus-coilbase', 'spring-boot', 'micronaut-data-jdbc', 'helidon-data-jdbc', 'vertx', 'go-net-http', 'rust-axum'], default='jex-coilbase')
+    p.add_argument('--candidate', choices=['jex-coilbase', 'quarkus-coilbase', 'spring-boot', 'micronaut-data-jdbc', 'helidon-data-jdbc', 'tomcat-servlet', 'jetty-servlet', 'netty-http', 'jdk-httpserver', 'vertx', 'go-net-http', 'rust-axum'], default='jex-coilbase')
     p.add_argument('--fixture-url', default='http://127.0.0.1:8090/quotes')
     p.add_argument('--java-command', required=True, help='encoded JVM command from the host runner')
     p.add_argument('--idle-seconds', type=int, default=30)
@@ -174,7 +174,9 @@ def main():
         if not native:
             jars = {'jex-coilbase':'portfolio-jex-coilbase.jar','quarkus-coilbase':'quarkus-app/quarkus-run.jar','spring-boot':'application.jar',
                     'micronaut-data-jdbc':'portfolio-micronaut-data-jdbc.jar',
-                    'helidon-data-jdbc':'portfolio-helidon-data-jdbc.jar', 'vertx':'portfolio-vertx.jar'}
+                    'helidon-data-jdbc':'portfolio-helidon-data-jdbc.jar',
+                    'tomcat-servlet':'portfolio-tomcat-servlet.jar', 'jetty-servlet':'portfolio-jetty-servlet.jar',
+                    'netty-http':'portfolio-netty-http.jar', 'jdk-httpserver':'portfolio-jdk-httpserver.jar', 'vertx':'portfolio-vertx.jar'}
             command = [java,*flags,'-Xlog:gc:file='+str(out/'gc.log'),'-jar',str(a.bundle/jars[a.candidate])]
         save('launch.json',dict(command=command,environment={k:v for k,v in env.items() if k == 'POOL_MAX_SIZE' or k.startswith(('MARKET_','PORTFOLIO_','SERVER_'))}))
         phase = 'startup'

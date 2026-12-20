@@ -40,6 +40,10 @@ jobs:
           mvn -B -f framework-benchmarks/quarkus-coilbase/pom.xml clean package
           mvn -B -f framework-benchmarks/jex-coilbase/pom.xml clean package
           mvn -B -f framework-benchmarks/micronaut-data-jdbc/pom.xml clean package
+          mvn -B -f framework-benchmarks/tomcat-servlet/pom.xml clean package
+          mvn -B -f framework-benchmarks/jetty-servlet/pom.xml clean package
+          mvn -B -f framework-benchmarks/netty-http/pom.xml clean package
+          mvn -B -f framework-benchmarks/jdk-httpserver/pom.xml clean package
       - name: Verify Linux distributions
         run: |
           spring=market-replay-portfolio/app/target/market-replay-portfolio-0.1.0-SNAPSHOT.jar
@@ -53,6 +57,10 @@ jobs:
           quarkus = Path("framework-benchmarks/quarkus-coilbase/target/quarkus-app")
           jex = Path("framework-benchmarks/jex-coilbase/target")
           micronaut = Path("framework-benchmarks/micronaut-data-jdbc/target/distribution")
+          tomcat = Path("framework-benchmarks/tomcat-servlet/target/distribution")
+          jetty = Path("framework-benchmarks/jetty-servlet/target/distribution")
+          netty = Path("framework-benchmarks/netty-http/target/distribution")
+          jdk = Path("framework-benchmarks/jdk-httpserver/target/distribution")
           distributions = (
               (spring / "market-replay-portfolio-0.1.0-SNAPSHOT.jar", spring / "lib",
                ("spring-boot-", "spring-jdbc-", "tomcat-embed-core-", "HikariCP-", "postgresql-")),
@@ -65,17 +73,25 @@ jobs:
               (micronaut / "portfolio-micronaut-data-jdbc.jar", micronaut / "lib",
                ("micronaut-http-server-netty-", "micronaut-data-jdbc-", "micronaut-jdbc-hikari-",
                 "HikariCP-", "postgresql-")),
+              (tomcat / "portfolio-tomcat-servlet.jar", tomcat / "lib",
+               ("tomcat-embed-core-", "HikariCP-", "postgresql-", "jackson-databind-", "jackson-core-")),
+              (jetty / "portfolio-jetty-servlet.jar", jetty / "lib",
+               ("jetty-ee11-servlet-", "jetty-server-", "HikariCP-", "postgresql-", "jackson-databind-")),
+              (netty / "portfolio-netty-http.jar", netty / "lib",
+               ("netty-codec-http-", "netty-transport-", "HikariCP-", "postgresql-", "jackson-databind-")),
+              (jdk / "portfolio-jdk-httpserver.jar", jdk / "lib",
+               ("HikariCP-", "postgresql-", "jackson-databind-", "jackson-core-")),
           )
           for launcher, libraries, required in distributions:
               assert launcher.is_file(), f"Missing launcher: {launcher}"
               for dependency in required:
                   assert list(libraries.glob(f"{dependency}*.jar")), f"Missing {dependency} in {libraries}"
 
-          for root in (spring, quarkus, jex / "lib", micronaut):
+          for root in (spring, quarkus, jex / "lib", micronaut, tomcat, jetty, netty, jdk):
               assert not list(root.rglob("._*")), f"AppleDouble files in {root}"
 
           jars = [launcher for launcher, _, _ in distributions]
-          for root in (spring, quarkus, jex / "lib", micronaut):
+          for root in (spring, quarkus, jex / "lib", micronaut, tomcat, jetty, netty, jdk):
               jars.extend(root.rglob("*.jar"))
           for jar in set(jars):
               with ZipFile(jar) as archive:
@@ -91,7 +107,7 @@ jobs:
               assert list(quarkus_libraries.glob("com.aayushatharva.brotli4j.native-linux-x86_64-*.jar")), (
                   "Brotli4j is packaged without its Linux x86-64 native JAR"
               )
-          print("Verified Spring Boot, Quarkus, Jex, and Micronaut Linux distributions")
+          print("Verified Spring Boot, Quarkus, Jex, Micronaut, Tomcat Servlet, Jetty Servlet, Netty HTTP, and JDK HttpServer Linux distributions")
           PY
       - name: Prepare PostgreSQL for correctness checks
         run: |
@@ -126,6 +142,22 @@ jobs:
         run: |
           python3 framework-benchmarks/scripts/verify-postgres.py --local --micronaut \
             --output "$RUNNER_TEMP/micronaut-correctness"
+      - name: Verify Tomcat Servlets against PostgreSQL
+        run: |
+          python3 framework-benchmarks/scripts/verify-postgres.py --local --tomcat-servlet \
+            --output "$RUNNER_TEMP/tomcat-servlet-correctness"
+      - name: Verify Jetty Servlets against PostgreSQL
+        run: |
+          python3 framework-benchmarks/scripts/verify-postgres.py --local --jetty-servlet \
+            --output "$RUNNER_TEMP/jetty-servlet-correctness"
+      - name: Verify Netty HTTP against PostgreSQL
+        run: |
+          python3 framework-benchmarks/scripts/verify-postgres.py --local --netty-http \
+            --output "$RUNNER_TEMP/netty-http-correctness"
+      - name: Verify JDK HttpServer against PostgreSQL
+        run: |
+          python3 framework-benchmarks/scripts/verify-postgres.py --local --jdk-httpserver \
+            --output "$RUNNER_TEMP/jdk-httpserver-correctness"
       - name: Check upstream JVM defaults
         if: github.repository == 'PVRLabs/framework-benchmarks' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:

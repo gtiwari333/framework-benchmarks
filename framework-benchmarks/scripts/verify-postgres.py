@@ -108,6 +108,10 @@ def main():
     candidate.add_argument('--quarkus', action='store_true', help='verify the Quarkus REST + CoilBase package')
     candidate.add_argument('--micronaut', action='store_true', help='verify Micronaut HTTP + Data JDBC')
     candidate.add_argument('--helidon', action='store_true', help='verify Helidon WebServer + Data JDBC')
+    candidate.add_argument('--tomcat-servlet', action='store_true', help='verify embedded Tomcat + Servlets')
+    candidate.add_argument('--jetty-servlet', action='store_true', help='verify embedded Jetty + Servlets')
+    candidate.add_argument('--netty-http', action='store_true', help='verify plain Netty HTTP')
+    candidate.add_argument('--jdk-httpserver', action='store_true', help='verify the JDK HttpServer')
     candidate.add_argument('--go-binary', type=Path, help='verify Go net/http + pgxpool')
     candidate.add_argument('--rust-binary', type=Path, help='verify Rust Axum + SQLx')
     parser.add_argument('--health-path', help='operational database-health route; defaults per target')
@@ -120,7 +124,7 @@ def main():
     db_port = args.db_port if args.db_port is not None else (5432 if args.local else 15432)
     binary = args.go_binary or args.rust_binary
     language = 'Go' if args.go_binary else 'Rust'
-    health_path = args.health_path or ('/healthz' if args.jex or args.helidon or binary else '/actuator/health')
+    health_path = args.health_path or ('/healthz' if args.jex or args.helidon or args.tomcat_servlet or args.jetty_servlet or args.netty_http or args.jdk_httpserver or binary else '/actuator/health')
     args.output.mkdir(parents=True, exist_ok=False)
     jar = ROOT/'market-replay-portfolio/app/target/market-replay-portfolio-0.1.0-SNAPSHOT.jar'
     if args.quarkus:
@@ -131,6 +135,14 @@ def main():
         jar = ROOT/'framework-benchmarks/micronaut-data-jdbc/target/distribution/portfolio-micronaut-data-jdbc.jar'
     if args.helidon:
         jar = ROOT/'framework-benchmarks/helidon-data-jdbc/target/distribution/portfolio-helidon-data-jdbc.jar'
+    if args.tomcat_servlet:
+        jar = ROOT/'framework-benchmarks/tomcat-servlet/target/distribution/portfolio-tomcat-servlet.jar'
+    if args.jetty_servlet:
+        jar = ROOT/'framework-benchmarks/jetty-servlet/target/distribution/portfolio-jetty-servlet.jar'
+    if args.netty_http:
+        jar = ROOT/'framework-benchmarks/netty-http/target/distribution/portfolio-netty-http.jar'
+    if args.jdk_httpserver:
+        jar = ROOT/'framework-benchmarks/jdk-httpserver/target/distribution/portfolio-jdk-httpserver.jar'
     artifact = binary.resolve() if binary else jar
     assert artifact.is_file(), 'build the application first'
     command = [str(artifact)] if binary else ['java', '-jar', str(jar)]
@@ -152,7 +164,10 @@ def main():
         'placement':'host JVM, fixture and PostgreSQL' if args.local else
                     'host JVM and fixture; PostgreSQL in existing VM',
         'target':'rust-axum' if args.rust_binary else 'go-net-http' if args.go_binary else 'jex-coilbase' if args.jex else 'quarkus-coilbase' if args.quarkus else
-                 'micronaut-data-jdbc' if args.micronaut else 'helidon-data-jdbc' if args.helidon else 'spring-jdbc',
+                 'micronaut-data-jdbc' if args.micronaut else 'helidon-data-jdbc' if args.helidon else
+                 'tomcat-servlet' if args.tomcat_servlet else 'jetty-servlet' if args.jetty_servlet else
+                 'netty-http' if args.netty_http else
+                 'jdk-httpserver' if args.jdk_httpserver else 'spring-jdbc',
         'health_path':health_path,
         'launches':[], 'checks':[]}
     if binary:
@@ -203,7 +218,7 @@ def main():
                 (args.output/'java.txt').write_text(subprocess.run(
                     ['java','-version'],capture_output=True,text=True,check=True).stderr)
                 summary['jar_sha256'] = hashlib.sha256(jar.read_bytes()).hexdigest()
-            if args.quarkus or args.jex or args.micronaut or args.helidon:
+            if args.quarkus or args.jex or args.micronaut or args.helidon or args.tomcat_servlet or args.jetty_servlet or args.netty_http or args.jdk_httpserver:
                 summary['package_sha256'] = {str(p.relative_to(jar.parent)):hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in sorted(jar.parent.rglob('*')) if p.is_file()}
             summary['started_at_utc'] = time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())

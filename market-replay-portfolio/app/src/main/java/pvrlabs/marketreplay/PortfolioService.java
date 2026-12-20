@@ -16,7 +16,6 @@ class PortfolioService {
         this.repository = repository;
     }
 
-    @Transactional(readOnly = true)
     public Portfolio portfolio(long userId) {
         if (!repository.userExists(userId)) {
             throw new UserNotFoundException();

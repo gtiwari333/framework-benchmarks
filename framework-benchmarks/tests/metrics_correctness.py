@@ -20,6 +20,10 @@ INTEGRATIONS = {
     "jex-coilbase": "coilbase",
     "go-net-http": "net-http",
     "rust-axum": "axum",
+    "tomcat-servlet": "tomcat",
+    "jetty-servlet": "jetty",
+    "netty-http": "netty",
+    "jdk-httpserver": "jdk-httpserver",
 }
 DIRECT_COUNTERS = (
     "requests_total", "responses_404_total", "responses_4xx_total",

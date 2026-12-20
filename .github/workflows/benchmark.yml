@@ -6,7 +6,7 @@ on:
       candidates:
         description: Space-separated candidate IDs
         type: string
-        default: jex-coilbase spring-boot quarkus-coilbase micronaut-data-jdbc helidon-data-jdbc go-net-http rust-axum
+        default: jex-coilbase spring-boot quarkus-coilbase micronaut-data-jdbc helidon-data-jdbc tomcat-servlet jetty-servlet netty-http jdk-httpserver go-net-http rust-axum
       measure:
         description: Run two measured rounds after successful preparation
         type: boolean
