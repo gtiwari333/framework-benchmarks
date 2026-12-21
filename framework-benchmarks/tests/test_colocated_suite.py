@@ -147,6 +147,47 @@ class SuiteTest(unittest.TestCase):
                          dict(light_seconds=3, warmup_seconds=3, sustained_seconds=3))
         self.assertNotIn('aot_cache', suite.protocol(config=config.STANDARD, version='v3'))
 
+    def test_short_run_measures_one_minute(self):
+        config = suite.benchmark_config
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'short.json'
+            write(path, dict(config.STANDARD, short_run=True))
+            short = config.load(path)
+            write(path, dict(config.STANDARD, short_run=False))
+            self.assertEqual(config.load(path), config.STANDARD)
+            write(path, dict(config.STANDARD, short_run='yes'))
+            with self.assertRaisesRegex(ValueError, 'short_run'):
+                config.load(path)
+        settings = suite.protocol(config=short, version='v3')
+        self.assertEqual(settings['id'], 'v3-custom')
+        self.assertEqual((settings['light_seconds'], settings['warmup_seconds'], settings['sustained_seconds']),
+                         (10, 30, 60))
+        prep = suite.protocol(True, config=short, version='v3')
+        self.assertEqual((prep['warmup_seconds'], prep['sustained_seconds']), (3, 3))
+        standard = suite.protocol(version='v3')
+        self.assertEqual((standard['light_seconds'], standard['warmup_seconds'], standard['sustained_seconds']),
+                         (30, 125, 185))
+        roster = ('spring-boot', 'go-net-http')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            seen = []
+            with patch.object(suite.platform, 'system', return_value='Linux'), \
+                 patch.object(suite, 'verify_guest_storage'), \
+                 patch.object(suite.benchmark_config, 'load', return_value=short), \
+                 patch.object(suite.runner, 'main',
+                              side_effect=lambda args, **_: seen.append(args) or True):
+                suite.run_suite(root/'run', {key: '/'+key for key in roster}, 'vm', '/runs',
+                                version='v3', selection=list(roster))
+            for args in seen:
+                options = dict(zip(args[::2], args[1::2]))
+                self.assertEqual((options['--suite-light-seconds'], options['--warmup-seconds'],
+                                  options['--duration-seconds']), ('10', '30', '60'))
+            self.assertEqual(len(seen), 4)
+            self.assertIn(b'Custom experiment using protocol v3 with 60-second measurements',
+                          (root/'run/report.html').read_bytes())
+            with patch.object(config, 'load', side_effect=AssertionError('configuration opened')):
+                self.assertEqual(suite.regenerate(root/'run/suite.json')['protocol']['sustained_seconds'], 60)
+
     def test_aot_cache_training_precedes_measured_java_runs(self):
         config = suite.benchmark_config
         roster = ('spring-boot', 'go-net-http')

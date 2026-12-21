@@ -86,16 +86,24 @@ def protocol(preparation=False, *, config=None, version='v2'):
                 postgres=postgres, pool_max=4, quote_poll_seconds=60,
                 replay_step_seconds=3600, stabilize_seconds=1 if preparation else 10,
                 idle_seconds=runner.PREPARATION_IDLE_SECONDS if preparation else 30,
-                light_seconds=3 if preparation else 30,
-                warmup_seconds=3 if preparation else 125,
-                sustained_seconds=3 if preparation else 185,
+                **phase_seconds(preparation, values.get('short_run', False)),
                 light_rate=5, sustained_rate=100, workers=8, pending_capacity=32,
                 guest_cpu_counters=True, users=1000, seed=42, sample_window_markers=True,
                 operations=dict(portfolio=40, edit=25, valuation=25, latest=8, history=2),
                 rounds=2, jdk_build=values['jdk_build'], timeout_seconds=5,
                 fixture_sha256=PUBLIC_FIXTURE_SHA256, postgres_version='18.7',
                 **({'aot_cache': True, 'aot_training': aot_training(preparation)}
-                   if values.get('aot_cache') else {}))
+                   if values.get('aot_cache') else {}),
+                **({'short_run': True} if values.get('short_run') else {}))
+
+
+def phase_seconds(preparation, short_run=False):
+    """Load phase lengths: the frozen protocol windows, or the opt-in one-minute measurement (short_run)."""
+    if preparation:
+        return dict(light_seconds=3, warmup_seconds=3, sustained_seconds=3)
+    if short_run:
+        return dict(light_seconds=10, warmup_seconds=30, sustained_seconds=60)
+    return dict(light_seconds=30, warmup_seconds=125, sustained_seconds=185)
 
 
 def aot_training(preparation):
@@ -485,8 +493,11 @@ def render(suite, root):
     esc = escape
     settings = suite['protocol']
     version = settings['id'].split('-')[0]
+    options = ([f"{settings['sustained_seconds']}-second measurements"]
+               if settings['sustained_seconds'] not in (3, 185) else [])
+    options += ['JDK AOT caches'] if settings.get('aot_cache') else []
     description = (f'Custom experiment using protocol {version}'
-                   + (' with JDK AOT caches' if settings.get('aot_cache') else '') if '-custom' in settings['id']
+                   + (' with ' + ' and '.join(options) if options else '') if '-custom' in settings['id']
                    else f'Protocol {version}')
     execution_rounds = suite.get('execution_rounds', settings['rounds'])
     introduction = (description + ' with synthetic market prices. '

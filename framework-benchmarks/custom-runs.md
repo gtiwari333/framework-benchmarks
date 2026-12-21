@@ -94,6 +94,28 @@ GitHub Actions provisions its
 own Debian VM with the pinned JDK. Testing a different build there requires
 changing the workflow’s VM setup as well as the config.
 
+## One-minute runs
+
+Add `"short_run": true` to the config to measure each app for 1 minute instead
+of the protocol's 185 seconds. Each run then has a 10 s light load, a 30 s
+warm-up and a 60 s measurement at 100 requests per second, instead of 30 s,
+125 s and 185 s. That's about 2 minutes of load per app instead of about
+6 minutes. Preparation runs keep their 3-second windows.
+
+```json
+{
+  "java_executable": "/opt/boot27/bin/java",
+  "jdk_build": "27+35-2325",
+  "jvm": ["-Xms16m", "-Xmx80m", "-XX:+UseG1GC", "-Duser.timezone=UTC"],
+  "short_run": true
+}
+```
+
+A short run is a custom experiment, and its report says
+"with 60-second measurements". Its tail latencies are noisier and the JIT has
+had less time to warm up, so compare short runs only with other short runs.
+It combines with `aot_cache`.
+
 ## AOT cache
 
 Add `"aot_cache": true` to the config (next to `jvm`) to run every Java
