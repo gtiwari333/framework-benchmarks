@@ -249,9 +249,15 @@ def main(argv=None, *, jvm_config=STANDARD):
     p.add_argument('--suite-light-seconds', type=int, choices=range(1, 61), metavar='1..60')
     p.add_argument('--require-postgres-v3', action='store_true')
     p.add_argument('--require-debian-13', action='store_true')
+    aot = p.add_mutually_exclusive_group()
+    aot.add_argument('--aot-record', metavar='GUEST_CACHE',
+                     help='training run: record and create a JDK AOT cache at this guest path')
+    aot.add_argument('--aot-cache', metavar='GUEST_CACHE', help='run with the JDK AOT cache at this guest path')
     a = p.parse_args(argv)
     if a.suite_light_seconds and not (a.duration_seconds and a.warmup_seconds):
         p.error('suite light load requires sustained load with warm-up')
+    if (a.aot_record or a.aot_cache) and a.candidate in ('go-net-http', 'rust-axum'):
+        p.error('AOT caches apply to Java candidates only')
     if a.duration_seconds is not None and a.duration_seconds <= 0:
         p.error('--duration-seconds must be positive')
     if a.rate <= 0 or a.workers <= 0 or a.warmup_seconds < 0:
@@ -314,6 +320,10 @@ def main(argv=None, *, jvm_config=STANDARD):
             command.append('--require-debian-13')
         if a.require_postgres_v3:
             command.append('--require-postgres-v3')
+        if a.aot_record:
+            command += ['--aot-record', a.aot_record]
+        if a.aot_cache:
+            command += ['--aot-cache', a.aot_cache]
         if a.preparation:
             idle_seconds = PREPARATION_IDLE_SECONDS if a.suite_light_seconds else 2
             command += ['--idle-seconds',str(idle_seconds),'--stabilize-seconds','1']

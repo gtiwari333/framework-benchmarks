@@ -5,7 +5,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = PortfolioController.class)
+// Global, so that it also applies to the functional endpoints in PortfolioRoutes (they have no controller type).
+@RestControllerAdvice
 class PortfolioExceptionHandler {
     @ExceptionHandler(InvalidHoldingException.class)
     ProblemDetail invalidHolding(InvalidHoldingException exception) {

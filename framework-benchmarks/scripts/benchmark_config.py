@@ -6,11 +6,22 @@ from pathlib import Path, PurePosixPath
 DEFAULT_PATH = Path(__file__).resolve().parents[1]/'config-v2.json'
 STANDARD = dict(java_executable='/opt/boot27/bin/java', jdk_build='27+35-2325',
                 jvm=['-Xms16m', '-Xmx80m', '-XX:+UseG1GC', '-Duser.timezone=UTC'])
+# Optional keys. "aot_cache": true trains a JDK AOT cache for every Java candidate in the guest before the
+# measured rounds and runs them with it (see custom-runs.md). It makes the run a custom experiment.
+OPTIONAL = ('aot_cache',)
 
 
 def validate(settings):
-    if not isinstance(settings, dict) or settings.keys() != STANDARD.keys():
-        raise ValueError('Configuration must contain exactly: ' + ', '.join(sorted(STANDARD)))
+    if not isinstance(settings, dict) or not (
+            STANDARD.keys() <= settings.keys() <= STANDARD.keys() | set(OPTIONAL)):
+        raise ValueError('Configuration must contain exactly: ' + ', '.join(sorted(STANDARD))
+                         + ' (optional: ' + ', '.join(OPTIONAL) + ')')
+    if 'aot_cache' in settings:
+        if not isinstance(settings['aot_cache'], bool):
+            raise ValueError('aot_cache must be true or false')
+        if not settings['aot_cache']:
+            # false is the default: keep the standard configuration (and its hash) for it
+            settings = {key: value for key, value in settings.items() if key != 'aot_cache'}
     java = settings['java_executable']
     if not isinstance(java, str) or not PurePosixPath(java).is_absolute() or '\0' in java:
         raise ValueError('java_executable must be an absolute guest path')

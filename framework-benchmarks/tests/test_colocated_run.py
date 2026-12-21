@@ -48,6 +48,25 @@ class HostCleanupTest(unittest.TestCase):
             self.assertEqual(json.loads(base64.urlsafe_b64decode(encoded)),
                              [settings['java_executable'], *settings['jvm']])
 
+    def test_aot_cache_options_reach_guest_command_for_java_only(self):
+        for option in ('--aot-record', '--aot-cache'):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)/'run'
+                with patch.object(runner.sp, 'run', return_value=Mock(stdout='/tmp/ssh.config\n')), \
+                     patch.object(runner.sp, 'Popen', return_value=Mock(poll=Mock(return_value=None))), \
+                     patch.object(runner.time, 'sleep'), \
+                     patch.object(runner.urllib.request, 'urlopen'), \
+                     patch.object(runner, 'run_load_guest') as load:
+                    self.assertFalse(runner.main(['--bundle', '/bundle', '--output', str(output),
+                                                  '--candidate', 'spring-boot', '--suite-light-seconds', '10',
+                                                  '--duration-seconds', '60', '--warmup-seconds', '30',
+                                                  option, '/runs/s/aot/spring-boot.aot']))
+                command = load.call_args.args[0]
+                self.assertEqual(command[command.index(option)+1], '/runs/s/aot/spring-boot.aot')
+                with self.assertRaises(SystemExit):
+                    runner.main(['--bundle', '/bundle', '--output', str(output/'go'), '--candidate',
+                                 'go-net-http', option, '/runs/s/aot/go.aot'])
+
     def load_evidence(self, config, first_outcome='success'):
         spec = importlib.util.spec_from_file_location(
             'portfolio_workload', runner.ROOT/'market-replay-portfolio/workload/run.py')

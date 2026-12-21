@@ -93,7 +93,33 @@ def protocol(preparation=False, *, config=None, version='v2'):
                 guest_cpu_counters=True, users=1000, seed=42, sample_window_markers=True,
                 operations=dict(portfolio=40, edit=25, valuation=25, latest=8, history=2),
                 rounds=2, jdk_build=values['jdk_build'], timeout_seconds=5,
-                fixture_sha256=PUBLIC_FIXTURE_SHA256, postgres_version='18.7')
+                fixture_sha256=PUBLIC_FIXTURE_SHA256, postgres_version='18.7',
+                **({'aot_cache': True, 'aot_training': aot_training(preparation)}
+                   if values.get('aot_cache') else {}))
+
+
+def aot_training(preparation):
+    """Load for the AOT cache training run of each Java candidate (same rate and mix as the measured runs)."""
+    return (dict(light_seconds=3, warmup_seconds=3, sustained_seconds=3) if preparation
+            else dict(light_seconds=10, warmup_seconds=30, sustained_seconds=60))
+
+
+def check_aot_launch(settings, command, info):
+    """A Java run uses its trained cache exactly when the configuration asks for AOT caches; returns the cache."""
+    aot_flags = [flag for flag in command if flag.startswith('-XX:AOT')]
+    if not settings.get('aot_cache'):
+        check(not aot_flags and 'aot' not in info, 'AOT flags outside an AOT cache configuration')
+        return None
+    aot = info.get('aot', {})
+    check(len(aot_flags) == 2 and aot_flags[0] == '-XX:AOTMode=on' and aot_flags[1].startswith('-XX:AOTCache=')
+          and aot.get('mode') == 'use' and aot.get('cache') == aot_flags[1].split('=', 1)[1]
+          and isinstance(aot.get('cache_bytes'), int) and aot['cache_bytes'] > 0,
+          'Java launch does not use its trained AOT cache')
+    return f"{aot['cache']} ({aot['cache_bytes']} bytes)"
+
+
+def aot_cache_path(guest_root, output, key):
+    return f'{guest_root}/{output.name}/aot/{key}.aot'
 
 
 LABELS = {
@@ -367,6 +393,10 @@ def inspect_candidate(root, candidate, settings):
         check(all(pg[key] == value for key, value in settings['postgres'].items()),
               'PostgreSQL settings differ from the suite protocol')
         check(info['flags'] == ([] if native else settings['jvm']), 'JVM flags differ from the suite protocol')
+        if not native:
+            cache = check_aot_launch(settings, launch['command'], info)
+            if cache:
+                runtime['AOT cache'] = cache
         check(info['stabilize_seconds'] == settings['stabilize_seconds'], 'Stabilization mismatch')
         check(launch['environment']['PORTFOLIO_SEED_USERS'] == str(settings['users'])
               and launch['environment']['MARKET_POLL_INTERVAL_MS'] ==
@@ -455,7 +485,8 @@ def render(suite, root):
     esc = escape
     settings = suite['protocol']
     version = settings['id'].split('-')[0]
-    description = (f'Custom experiment using protocol {version}' if '-custom' in settings['id']
+    description = (f'Custom experiment using protocol {version}'
+                   + (' with JDK AOT caches' if settings.get('aot_cache') else '') if '-custom' in settings['id']
                    else f'Protocol {version}')
     execution_rounds = suite.get('execution_rounds', settings['rounds'])
     introduction = (description + ' with synthetic market prices. '
@@ -736,7 +767,8 @@ def regenerate(path, refresh=False):
     check(protocol_id.removesuffix('-preparation') in ('v2', 'v2-custom', 'v3', 'v3-custom'),
           'Historical results require the benchmark-v1 tagged implementation')
     version = protocol_id.split('-')[0]
-    config = benchmark_config.validate({key: settings[key] for key in benchmark_config.STANDARD
+    config = benchmark_config.validate({key: settings[key]
+                                        for key in (*benchmark_config.STANDARD, *benchmark_config.OPTIONAL)
                                         if key in settings})
     check(suite.get('configuration_sha256') == benchmark_config.sha256(config),
           'JVM configuration hash mismatch')
@@ -835,6 +867,28 @@ def run_suite(output, bundles, vm, guest_root, preparation=False, config_path=No
 
     previous = signal.signal(signal.SIGTERM, interrupted)
     try:
+        if settings.get('aot_cache'):
+            # One training run per Java candidate: record what the app loads and runs under the benchmark load,
+            # then the guest creates the cache that every measured run of that candidate uses.
+            training = settings['aot_training']
+            suite['aot_training'] = {}
+            for key in (key for key in stacks if key not in NATIVE):
+                print(f'Training the AOT cache of {LABELS.get(key, key)}', flush=True)
+                args = ['--vm', vm, '--guest-run-root', f'{guest_root}/{output.name}/aot-training',
+                        '--candidate', key, '--bundle', bundles[key], '--output', str(output/'aot-training'/key),
+                        '--suite-light-seconds', str(training['light_seconds']),
+                        '--warmup-seconds', str(training['warmup_seconds']),
+                        '--duration-seconds', str(training['sustained_seconds']),
+                        '--rate', str(settings['sustained_rate']), '--workers', str(settings['workers']),
+                        '--require-debian-13', '--aot-record', aot_cache_path(guest_root, output, key)]
+                if version == 'v3':
+                    args.append('--require-postgres-v3')
+                if preparation:
+                    args.append('--preparation')
+                failed = runner.main(args, jvm_config=config)
+                # A failed training leaves no cache: that candidate's measured runs then fail visibly.
+                suite['aot_training'][key] = 'failed' if failed else 'completed'
+                persist(manifest, suite)
         for index, candidate in enumerate(candidates):
             key = candidate['id']
             evidence = Path(candidate['evidence'])
@@ -850,6 +904,8 @@ def run_suite(output, bundles, vm, guest_root, preparation=False, config_path=No
                 args.append('--require-postgres-v3')
             if preparation:
                 args.append('--preparation')
+            if settings.get('aot_cache') and key not in NATIVE:
+                args += ['--aot-cache', aot_cache_path(guest_root, output, key)]
             candidate['execution'] = 'running'
             persist(manifest, suite)
             print(f'Running {candidate_label(candidate)}', flush=True)

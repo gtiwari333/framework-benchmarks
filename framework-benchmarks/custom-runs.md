@@ -94,6 +94,38 @@ GitHub Actions provisions its
 own Debian VM with the pinned JDK. Testing a different build there requires
 changing the workflow’s VM setup as well as the config.
 
+## AOT cache
+
+Add `"aot_cache": true` to the config (next to `jvm`) to run every Java
+candidate with a [JDK AOT cache](https://openjdk.org/jeps/483). The cache
+preloads and links the application's classes and keeps the method profiles
+of a training run, so the JIT compiler has less to do after startup.
+
+```json
+{
+  "java_executable": "/opt/boot27/bin/java",
+  "jdk_build": "27+35-2325",
+  "jvm": ["-Xms16m", "-Xmx80m", "-XX:+UseG1GC", "-Duser.timezone=UTC"],
+  "aot_cache": true
+}
+```
+
+Before the measured rounds, the suite runs each Java candidate once in the
+guest to train its cache. Training uses the benchmark's rate and request mix:
+10 s light load, 30 s warm-up and 60 s at 100 requests per second
+(3 s each in preparation runs). The JVM records with `-XX:AOTMode=record`.
+After the app stops, the guest creates the cache with `-XX:AOTMode=create`,
+using the same JDK and `jvm` flags. Measured runs then add
+`-XX:AOTMode=on -XX:AOTCache=…` after the `jvm` flags, so a run fails rather
+than silently starting without its cache. Go and Rust are unaffected.
+
+The caches live in the guest run directory (`<guest-run-root>/<output>/aot/`),
+not in the bundles, so bundle hashes are unchanged. Training evidence is under
+`aot-training/` in the output, the manifest records each training outcome in
+`aot_training`, and the report labels the run as a custom experiment with JDK
+AOT caches. A cache is only valid for the JDK build, `jvm` flags and bundle it
+was trained with; the suite trains a fresh one for every run.
+
 ## Compare results
 
 Compare the baseline and variant for the same application in each round.

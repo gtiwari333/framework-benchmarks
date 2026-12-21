@@ -123,6 +123,88 @@ class SuiteTest(unittest.TestCase):
             write(path, dict(defaults, jvm=['-Xmx100m']))
             self.assertEqual(config.load(path)['jvm'], ['-Xmx100m'])
 
+    def test_aot_cache_configuration(self):
+        config = suite.benchmark_config
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'aot.json'
+            write(path, dict(config.STANDARD, aot_cache=True))
+            enabled = config.load(path)
+            self.assertIs(enabled['aot_cache'], True)
+            write(path, dict(config.STANDARD, aot_cache=False))
+            disabled = config.load(path)
+            self.assertEqual(disabled, config.STANDARD)
+            self.assertEqual(config.sha256(disabled), config.sha256(config.STANDARD))
+            for invalid in ('yes', 1, None):
+                with self.subTest(aot_cache=invalid):
+                    write(path, dict(config.STANDARD, aot_cache=invalid))
+                    with self.assertRaisesRegex(ValueError, 'aot_cache'):
+                        config.load(path)
+        settings = suite.protocol(config=enabled, version='v3')
+        self.assertEqual(settings['id'], 'v3-custom')
+        self.assertEqual(settings['jvm'], config.STANDARD['jvm'])
+        self.assertEqual(settings['aot_training'], dict(light_seconds=10, warmup_seconds=30, sustained_seconds=60))
+        self.assertEqual(suite.protocol(True, config=enabled, version='v3')['aot_training'],
+                         dict(light_seconds=3, warmup_seconds=3, sustained_seconds=3))
+        self.assertNotIn('aot_cache', suite.protocol(config=config.STANDARD, version='v3'))
+
+    def test_aot_cache_training_precedes_measured_java_runs(self):
+        config = suite.benchmark_config
+        roster = ('spring-boot', 'go-net-http')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root/'aot.json'
+            write(path, dict(config.STANDARD, aot_cache=True))
+            calls = []
+
+            def run_candidate(args, *, jvm_config):
+                options = dict(zip(args[::2], args[1::2]))  # pairs before the trailing flags
+                self.assertIs(jvm_config['aot_cache'], True)
+                calls.append((options['--candidate'], Path(options['--output']).parent.name,
+                              next((args[i+1] for i, arg in enumerate(args) if arg.startswith('--aot-')), None),
+                              next((arg for arg in args if arg.startswith('--aot-')), None),
+                              options['--duration-seconds']))
+                return True
+
+            with patch.object(suite.platform, 'system', return_value='Linux'), \
+                 patch.object(suite, 'verify_guest_storage'), \
+                 patch.object(suite.runner, 'main', side_effect=run_candidate):
+                self.assertTrue(suite.run_suite(root/'run', {key: '/'+key for key in roster}, 'vm', '/runs',
+                                                config_path=path, version='v3', selection=list(roster)))
+            cache = '/runs/run/aot/spring-boot.aot'
+            self.assertEqual(calls, [('spring-boot', 'aot-training', cache, '--aot-record', '60'),
+                                     ('spring-boot', 'round-01', cache, '--aot-cache', '185'),
+                                     ('go-net-http', 'round-01', None, None, '185'),
+                                     ('spring-boot', 'round-02', cache, '--aot-cache', '185'),
+                                     ('go-net-http', 'round-02', None, None, '185')])
+            recorded = suite.read_json(root/'run/suite.json')
+            self.assertEqual(recorded['aot_training'], {'spring-boot': 'failed'})
+            self.assertEqual(recorded['protocol']['id'], 'v3-custom')
+            self.assertIn(b'Custom experiment using protocol v3 with JDK AOT caches',
+                          (root/'run/report.html').read_bytes())
+            with patch.object(config, 'load', side_effect=AssertionError('configuration opened')):
+                self.assertEqual(suite.regenerate(root/'run/suite.json')['protocol']['aot_cache'], True)
+
+    def test_aot_launch_check(self):
+        aot = dict(suite.protocol(config=dict(suite.benchmark_config.STANDARD, aot_cache=True), version='v3'))
+        plain = suite.protocol(version='v3')
+        prefix = ['/opt/boot27/bin/java', *plain['jvm']]
+        tail = ['-Xlog:gc:file=/runs/gc.log', '-jar', '/bundle/application.jar']
+        used = [*prefix, '-XX:AOTMode=on', '-XX:AOTCache=/runs/aot/spring-boot.aot', *tail]
+        info = dict(aot=dict(mode='use', cache='/runs/aot/spring-boot.aot', cache_bytes=93782016))
+        self.assertEqual(suite.check_aot_launch(aot, used, info), '/runs/aot/spring-boot.aot (93782016 bytes)')
+        self.assertIsNone(suite.check_aot_launch(plain, [*prefix, *tail], {}))
+        for settings, command, summary in (
+            (aot, [*prefix, *tail], {}),
+            (aot, used, {}),
+            (aot, [*prefix, '-XX:AOTMode=auto', '-XX:AOTCache=/runs/aot/spring-boot.aot', *tail], info),
+            (aot, used, dict(aot=dict(info['aot'], cache='/runs/aot/other.aot'))),
+            (aot, used, dict(aot=dict(info['aot'], mode='record'))),
+            (plain, used, {}),
+            (plain, [*prefix, *tail], info),
+        ):
+            with self.subTest(command=command, summary=summary), self.assertRaisesRegex(ValueError, 'AOT'):
+                suite.check_aot_launch(settings, command, summary)
+
     def test_jvm_configuration_classification_hash_and_regeneration(self):
         config = suite.benchmark_config
         custom = dict(config.STANDARD, java_executable='/opt/other/bin/java',

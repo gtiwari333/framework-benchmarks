@@ -31,6 +31,10 @@ def main():
     p.add_argument('--suite-light-seconds', type=int)
     p.add_argument('--require-postgres-v3', action='store_true')
     p.add_argument('--require-debian-13', action='store_true')
+    aot = p.add_mutually_exclusive_group()
+    aot.add_argument('--aot-record', type=Path, metavar='CACHE',
+                     help='training run: record an AOT configuration, then create CACHE after the app stops')
+    aot.add_argument('--aot-cache', type=Path, metavar='CACHE', help='run with the AOT cache CACHE')
     a = p.parse_args()
     java, *flags = json.loads(base64.urlsafe_b64decode(a.java_command))
     go = a.candidate == 'go-net-http'
@@ -39,6 +43,8 @@ def main():
     java_env = dict(os.environ)
     for variable in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'):
         java_env.pop(variable, None)
+    if native and (a.aot_record or a.aot_cache):
+        p.error('AOT caches apply to Java candidates only')
     a.output.mkdir(parents=True, exist_ok=False)
     out = a.output
     errors = []
@@ -177,7 +183,19 @@ def main():
                     'helidon-data-jdbc':'portfolio-helidon-data-jdbc.jar',
                     'tomcat-servlet':'portfolio-tomcat-servlet.jar', 'jetty-servlet':'portfolio-jetty-servlet.jar',
                     'netty-http':'portfolio-netty-http.jar', 'jdk-httpserver':'portfolio-jdk-httpserver.jar', 'vertx':'portfolio-vertx.jar'}
-            command = [java,*flags,'-Xlog:gc:file='+str(out/'gc.log'),'-jar',str(a.bundle/jars[a.candidate])]
+            jar = str(a.bundle/jars[a.candidate])
+            # AOT flags follow the protocol flags, which the suite checks as the launch prefix.
+            aot_flags = []
+            if a.aot_record:
+                a.aot_record.parent.mkdir(parents=True, exist_ok=True)
+                aot_flags = ['-XX:AOTMode=record', f'-XX:AOTConfiguration={a.aot_record}.config']
+                summary['aot'] = dict(mode='record', cache=str(a.aot_record))
+            elif a.aot_cache:
+                if not a.aot_cache.is_file():
+                    raise RuntimeError(f'AOT cache {a.aot_cache} is missing; did its training run fail?')
+                aot_flags = ['-XX:AOTMode=on', f'-XX:AOTCache={a.aot_cache}']
+                summary['aot'] = dict(mode='use', cache=str(a.aot_cache), cache_bytes=a.aot_cache.stat().st_size)
+            command = [java,*flags,*aot_flags,'-Xlog:gc:file='+str(out/'gc.log'),'-jar',jar]
         save('launch.json',dict(command=command,environment={k:v for k,v in env.items() if k == 'POOL_MAX_SIZE' or k.startswith(('MARKET_','PORTFOLIO_','SERVER_'))}))
         phase = 'startup'
         started = time.monotonic()
@@ -272,7 +290,8 @@ def main():
         if app is not None:
             try:
                 app.terminate()
-                app.wait(timeout=15)
+                # a recording JVM writes its AOT configuration on exit
+                app.wait(timeout=60 if a.aot_record else 15)
                 summary['app_exit'] = app.returncode
                 summary['forced_shutdown'] = False
             except Exception as e:
@@ -289,6 +308,16 @@ def main():
                 action()
             except BaseException as e:
                 errors.append(label+': '+repr(e))
+        if a.aot_record and not errors:
+            # Assemble the cache with the same JVM and flags as the measured runs (and without the app running).
+            try:
+                t = time.monotonic()
+                capture('aot-create.log', java, *flags, '-XX:AOTMode=create',
+                        f'-XX:AOTConfiguration={a.aot_record}.config', f'-XX:AOTCache={a.aot_record}',
+                        '-jar', jar, env=java_env)
+                summary['aot'].update(create_seconds=time.monotonic()-t, cache_bytes=a.aot_record.stat().st_size)
+            except BaseException as e:
+                errors.append('AOT cache creation: '+repr(e))
         try:
             remaining = sp.run(['pgrep','-x','postgres'],stdout=sp.PIPE,text=True)
             summary['postgres_stopped'] = remaining.returncode == 1
