@@ -11,6 +11,14 @@ on:
         description: Run two measured rounds after successful preparation
         type: boolean
         default: false
+      aot_cache:
+        description: Train and use a JDK AOT cache for every Java candidate (custom experiment)
+        type: boolean
+        default: false
+      short_run:
+        description: Measure each app for 60 seconds after a 30-second warm-up (custom experiment)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +31,8 @@ jobs:
       BENCHMARK_VM: fb-debian-v1
       BENCHMARK_BUNDLES: /var/tmp/fb-v3-ci
       BENCHMARK_CANDIDATES: ${{ inputs.candidates }}
+      BENCHMARK_AOT_CACHE: ${{ inputs.aot_cache }}
+      BENCHMARK_SHORT_RUN: ${{ inputs.short_run }}
       GOTOOLCHAIN: go1.27.5
       RUSTUP_TOOLCHAIN: 1.100.1
     defaults:
@@ -35,7 +45,24 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate fork JVM configuration
-        run: PYTHONPATH=framework-benchmarks/scripts python3 -c 'import benchmark_config; benchmark_config.load()'
+        run: |
+          config=framework-benchmarks/config-v2.json
+          # Ticked boxes override these keys of the committed configuration for this run only;
+          # config-v2.json itself is left untouched.
+          options='{}'
+          if [[ "$BENCHMARK_AOT_CACHE" == true ]]; then
+            options=$(jq -c '. + {aot_cache: true}' <<< "$options")
+          fi
+          if [[ "$BENCHMARK_SHORT_RUN" == true ]]; then
+            options=$(jq -c '. + {short_run: true}' <<< "$options")
+          fi
+          if [[ "$options" != '{}' ]]; then
+            config="$RUNNER_TEMP/benchmark-config.json"
+            jq --argjson options "$options" '. + $options' framework-benchmarks/config-v2.json > "$config"
+          fi
+          PYTHONPATH=framework-benchmarks/scripts python3 -c \
+            'import sys, pathlib, benchmark_config; print(benchmark_config.load(pathlib.Path(sys.argv[1])))' "$config"
+          echo "BENCHMARK_CONFIG=$config" >> "$GITHUB_ENV"
       - name: Enable KVM and install QEMU and Lima
         run: |
           test "$(uname -m)" = x86_64
@@ -94,7 +121,8 @@ jobs:
         run: |
           read -r -a candidates <<< "$BENCHMARK_CANDIDATES"
           suite=(python3 framework-benchmarks/scripts/colocated-suite.py run
-            --protocol v3 --fail-fast --vm "$BENCHMARK_VM" --guest-run-root /var/tmp/fb-runs)
+            --protocol v3 --fail-fast --vm "$BENCHMARK_VM" --guest-run-root /var/tmp/fb-runs
+            --config "$BENCHMARK_CONFIG")
           for candidate in "${candidates[@]}"; do
             suite+=(--bundle "$candidate=$BENCHMARK_BUNDLES/$candidate")
           done
@@ -104,7 +132,8 @@ jobs:
         run: |
           read -r -a candidates <<< "$BENCHMARK_CANDIDATES"
           suite=(python3 framework-benchmarks/scripts/colocated-suite.py run
-            --protocol v3 --fail-fast --vm "$BENCHMARK_VM" --guest-run-root /var/tmp/fb-runs)
+            --protocol v3 --fail-fast --vm "$BENCHMARK_VM" --guest-run-root /var/tmp/fb-runs
+            --config "$BENCHMARK_CONFIG")
           for candidate in "${candidates[@]}"; do
             suite+=(--bundle "$candidate=$BENCHMARK_BUNDLES/$candidate")
           done

@@ -22,6 +22,13 @@ hardware and load can vary, so use these results to explore an idea.
    `benchmark-results-<run number>-<attempt>` and open `measurement/report.html` for measured runs or
    `preparation/report.html` for preparation-only runs. The chart, manifest, and evidence are alongside it.
 
+To compare with and without a [JDK AOT cache](#aot-cache), run the workflow
+twice on the same branch with the same candidates, once with the **aot_cache**
+box ticked and once without. The box adds `"aot_cache": true` to your committed
+config for that run only. Likewise, the **short_run** box adds
+`"short_run": true` for [one-minute runs](#one-minute-runs); tick it on both
+runs of a comparison.
+
 Preparation gives an early check that the apps start with your JVM settings.
 Two measured rounds take about 13 minutes of timed phases per selected candidate, plus setup, preparation and operational overhead.
 Your fresh measurements appear under `benchmark-results-…` in **Protocol v3 Benchmark**.
