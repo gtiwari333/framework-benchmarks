@@ -109,6 +109,7 @@ def main():
         errors.append(repr(e))
     if errors:
         summary['status'] = 'failed'
+        summary['errors'] = errors
         save('summary.json',summary)
         return True
     try:
@@ -335,6 +336,8 @@ def main():
             thread.join(timeout=5)
         summary['sample_counts'] = dict(sorted(sample_counts.items()))
         summary['status'] = 'failed' if errors else 'completed'
+        if errors:
+            summary['errors'] = errors
         save('summary.json',summary)
     return bool(errors)
 

@@ -126,6 +126,28 @@ def check_aot_launch(settings, command, info):
     return f"{aot['cache']} ({aot['cache_bytes']} bytes)"
 
 
+def aot_failure(evidence):
+    """Why a training or AOT run failed, from its guest evidence, for the console."""
+    guest = evidence/'guest'
+    parts = []
+    for name in ('summary.json', 'run.json'):
+        try:
+            errors = read_json((guest if name == 'summary.json' else evidence)/name).get('errors')
+        except (OSError, ValueError):
+            continue
+        if errors:
+            parts.append(f'{name}: {errors}')
+    for name in ('aot-create.log', 'app.log'):
+        try:
+            lines = (guest/name).read_text(errors='replace').splitlines()
+        except OSError:
+            continue
+        relevant = [line for line in lines if 'aot' in line.lower() or 'error' in line.lower()][-8:]
+        if relevant:
+            parts.append(f'{name}: ' + ' | '.join(relevant))
+    return '; '.join(parts) or f'no guest evidence under {evidence}'
+
+
 def aot_cache_path(guest_root, output, key):
     return f'{guest_root}/{output.name}/aot/{key}.aot'
 
@@ -900,6 +922,9 @@ def run_suite(output, bundles, vm, guest_root, preparation=False, config_path=No
                 # A failed training leaves no cache: that candidate's measured runs then fail visibly.
                 suite['aot_training'][key] = 'failed' if failed else 'completed'
                 persist(manifest, suite)
+                if failed:
+                    print(f'AOT training of {LABELS.get(key, key)} failed: '
+                          + aot_failure(output/'aot-training'/key), flush=True)
         for index, candidate in enumerate(candidates):
             key = candidate['id']
             evidence = Path(candidate['evidence'])
@@ -940,6 +965,8 @@ def run_suite(output, bundles, vm, guest_root, preparation=False, config_path=No
             persist(manifest, suite)
             if fail_fast and candidates[index]['status'] != 'completed':
                 print(f"Stopping after {candidate_label(candidate)}: {candidates[index]['failures']}", flush=True)
+                if settings.get('aot_cache') and key not in NATIVE:
+                    print('AOT evidence: ' + aot_failure(output/evidence), flush=True)
                 break
     finally:
         signal.signal(signal.SIGTERM, previous)
